@@ -1,0 +1,19 @@
+[strategy]
+# Московское время. Демонстрационное окно в 2027 году. Конец не включается.
+start = 2027-01-01T02:50:00+03:00
+stop  = 2027-01-01T03:00:00+03:00
+# В порядке расходования. Каждый ID можно сжечь только один раз.
+token_ids = [1]
+
+[network]
+poll_seconds = 1.0
+page_blocks = 200
+history_minutes = 15
+
+[fees]
+# Надбавка к котировке доставки, к оценке лимита газа и к потолку цены газа.
+delivery_margin_percent = 3
+gas_limit_margin_percent = 15
+gas_price_margin_percent = 10
+# Необязательно: предел суммы msg.value + gasLimit * maxFeePerGas на одну попытку.
+# max_attempt_eth = "0.01"
