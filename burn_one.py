@@ -1,4 +1,4 @@
-"""One interactive Chikins exit on Abstract; --preview skips signing."""
+"""One Chikins exit on Abstract; --preview skips signing."""
 import argparse
 import sys
 from contextlib import closing
@@ -12,10 +12,12 @@ from storage import local_lock, open_db
 
 def main():
     parser = argparse.ArgumentParser(description="Ручной выход одного яйца")
-    parser.add_argument("token", type=int, nargs="?")
+    parser.add_argument("token", type=int, help="ID яйца для сжигания")
     parser.add_argument("--preview", action="store_true")
     args = parser.parse_args()
-    token = args.token if args.token is not None else int(input("ID твоего яйца: "))
+    token = args.token
+    if not 0 <= token < 2**256:
+        parser.error("ID яйца должен быть целым числом в диапазоне uint256")
     cfg, env = load()
     wallet = Web3.to_checksum_address(env["EOA_ADDRESS"])
     recipient = Web3.to_checksum_address(env.get("BENEFICIARY") or wallet)
@@ -49,9 +51,6 @@ def main():
         account = w3.eth.account.from_key(env["PRIVATE_KEY"])
         if account.address != wallet:
             raise ValueError("Ключ не соответствует EOA_ADDRESS")
-        if input(f"Для реального сжигания введи BURN {token}: ").strip() != f"BURN {token}":
-            print("Отменено.")
-            return
         if w3.eth.get_transaction_count(wallet, "pending") != nonce:
             raise ValueError("Nonce изменился. Повтори проверку.")
         tx = call.build_transaction(dict(params, type=2, chainId=CHAIN, nonce=nonce, gas=gas))
