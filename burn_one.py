@@ -14,6 +14,7 @@ def main():
     parser = argparse.ArgumentParser(description="Ручной выход одного яйца")
     parser.add_argument("token", type=int, help="ID яйца для сжигания")
     parser.add_argument("--preview", action="store_true")
+    parser.add_argument("--wait", action="store_true", help="дождаться события сжигания в Abstract")
     args = parser.parse_args()
     token = args.token
     if not 0 <= token < 2**256:
@@ -27,11 +28,12 @@ def main():
     game = w3.eth.contract(address=GAME, abi=ABI)
     state = ROOT / "state"
     with local_lock(state), closing(open_db(state)) as db:
-        if db.execute("SELECT 1 FROM attempts WHERE wallet=? AND state='pending'", (wallet,)).fetchone():
+        nonce = w3.eth.get_transaction_count(wallet, "latest")
+        if db.execute("SELECT 1 FROM attempts WHERE wallet=? AND state='pending' AND nonce>=?",
+                      (wallet, nonce)).fetchone():
             raise ValueError("У бота есть незавершённая попытка")
         if first_owned(game, wallet, [token]) is None or not game.functions.exitsOpen().call():
             raise ValueError("Проверь владельца и ID яйца, а также открыты ли выходы")
-        nonce = w3.eth.get_transaction_count(wallet, "latest")
         if nonce != w3.eth.get_transaction_count(wallet, "pending"):
             raise ValueError("У кошелька есть неподтверждённая транзакция")
         value = with_margin(game.functions.quoteFleeTheCoop(token, recipient).call(), cfg.margins[0])
@@ -61,7 +63,12 @@ def main():
             raise ValueError(f"Есть предыдущая ручная попытка с этим nonce. Проверь {marker.name}")
         marker.write_text(h)
         print(f"https://abscan.org/tx/{h}\nhttps://layerzeroscan.com/tx/{h}", flush=True)
-        w3.eth.send_raw_transaction(signed.raw_transaction)
+        returned = w3.eth.send_raw_transaction(signed.raw_transaction)
+        if Web3.to_hex(returned) != h:
+            raise RuntimeError("RPC вернул неожиданный хеш")
+        print(f"RPC принял транзакцию для #{token}, nonce {nonce}.", flush=True)
+        if not args.wait:
+            return
         receipt = w3.eth.wait_for_transaction_receipt(h, timeout=180, poll_latency=1)
         if receipt.status != 1:
             raise ValueError("Транзакция отменилась. Газ мог быть списан.")

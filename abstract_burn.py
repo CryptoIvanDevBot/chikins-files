@@ -104,8 +104,19 @@ def reconcile(w3, game, db, cfg, wallet, latest, beneficiary):
         return True
 
     if w3.eth.get_transaction_count(wallet, "latest") > row["nonce"]:
-        # Может быть задержка/расхождение RPC. Не расходовать другой tokenId.
-        raise RuntimeError(f"Nonce {row['nonce']} уже занят, а квитанция {tx_hash} ещё не видна")
+        # Дождаться, пока сканер прочитает блок, где nonce уже использован.
+        cp = checkpoint(db)
+        if cp is None or w3.eth.get_transaction_count(wallet, cp["height"]) <= row["nonce"]:
+            return True
+        if Web3.to_hex(w3.eth.get_block(cp["height"]).hash) != cp["hash"]:
+            return True
+        # Использованный nonce сам по себе не доказывает сжигание.
+        with db:
+            db.execute("""UPDATE attempts SET state='nonce_used', included_block=?, included_hash=?
+                          WHERE hash=? AND state='pending'""", (cp["height"], cp["hash"], tx_hash))
+        print(f"Nonce {row['nonce']} использован. Квитанция {tx_hash} отсутствует. "
+              f"Попытка #{row['token']} закрыта без повторной отправки.", flush=True)
+        return True
     if not latest or time.time() - row["last_send"] < 8:
         return True
     try:

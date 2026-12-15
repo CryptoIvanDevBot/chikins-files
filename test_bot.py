@@ -51,6 +51,21 @@ class BotTests(unittest.TestCase):
         self.clock.start()
         self.addCleanup(self.clock.stop)
 
+    def test_spent_nonce_without_receipt(self):
+        args = self.w3, self.game, self.db, self.cfg
+        prepare(*args, self.account, self.wallet, self.latest)
+        self.w3.eth.get_transaction_count.side_effect = lambda addr, block: 6 if block == "latest" else 5
+        reconcile(*args, self.wallet, self.latest, self.wallet)
+        self.assertEqual(self.db.execute("SELECT state FROM attempts").fetchone()[0], "pending")
+        self.w3.eth.get_transaction_count.side_effect = None
+        self.w3.eth.get_transaction_count.return_value = 6
+        reconcile(*args, self.wallet, self.latest, self.wallet)
+        self.assertEqual(self.db.execute("SELECT state FROM attempts").fetchone()[0], "nonce_used")
+        self.assertFalse(reconcile(*args, self.wallet, self.latest, self.wallet))
+        self.w3.eth.send_raw_transaction.assert_not_called()
+        rewind(self.db, 11)
+        self.assertEqual(self.db.execute("SELECT state FROM attempts").fetchone()[0], "pending")
+
     def test_decision(self):
         self.assertTrue(should_answer(self.cfg, self.latest, self.wallet, 150, 150))
         for now, ts, owner in [(99, 150, self.peer), (200, 150, self.peer),
